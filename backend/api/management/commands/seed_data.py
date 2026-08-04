@@ -1,5 +1,4 @@
 from django.core.management.base import BaseCommand
-from django.db import connection
 from api.models import Show, Seat
 from datetime import date, time
 
@@ -10,10 +9,6 @@ class Command(BaseCommand):
         # Clean slate
         Seat.objects.all().delete()
         Show.objects.all().delete()
-        
-        with connection.cursor() as cursor:
-            cursor.execute("DELETE FROM sqlite_sequence WHERE name='api_show';")
-            cursor.execute("DELETE FROM sqlite_sequence WHERE name='api_seat';")
 
         # Create shows
         shows = [
