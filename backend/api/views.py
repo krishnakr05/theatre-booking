@@ -7,6 +7,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.authtoken.models import Token
 from django.contrib.auth import authenticate
+from django.db import transaction
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
@@ -47,13 +48,20 @@ class BookingViewSet(viewsets.ModelViewSet):
     def create(self, request):
         show_id = request.data.get('show')
         seat_ids = request.data.get('seats', [])
+        with transaction.atomic():
+            seats = Seat.objects.select_for_update().filter(id__in=seat_ids, show_id=show_id)
 
-        show = Show.objects.get(id=show_id)
-        booking = Booking.objects.create(show=show, user=request.user)
-        booking.seats.set(seat_ids)
-        booking.save()
-        
-        Seat.objects.filter(id__in=seat_ids).update(status="taken")
+            if seats.count() != len(seat_ids):
+                return Response({'error': 'One or more seats not found for this show'}, status=400)
+
+            unavailable = [s.id for s in seats if s.status != 'available']
+            if unavailable:
+                return Response({'error': f'Seats already taken: {unavailable}'}, status=409)
+
+            show = Show.objects.get(id=show_id)
+            booking = Booking.objects.create(show=show, user=request.user)
+            booking.seats.set(seats)
+            seats.update(status='taken')
 
         serializer = BookingSerializer(booking)
         return Response(serializer.data, status=201)
