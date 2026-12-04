@@ -1,20 +1,56 @@
 import { useState, useEffect } from "react";
+import { apiFetch, extractApiError } from "../api";
 import ShowCard from "./ShowCard";
 
 function ShowList({ onSelect }) {
   const [shows, setShows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/api/shows/")
-      .then((res) => res.json())
-      .then((data) => {
-        setShows(data);
-        setLoading(false);
-      });
+    let cancelled = false;
+
+    async function loadShows() {
+      try {
+        const res = await apiFetch("/shows/");
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (res.ok && Array.isArray(data)) {
+          setShows(data);
+          setError("");
+        } else {
+          setError(extractApiError(data, "Failed to load shows."));
+        }
+      } catch {
+        if (!cancelled) {
+          setError("Unable to reach the server. Please try again.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadShows();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  if (loading) return <p className="text-center mt-10 text-gray-500">Loading shows...</p>;
+  if (loading) {
+    return <p className="text-center mt-10 text-gray-500">Loading shows...</p>;
+  }
+
+  if (error) {
+    return (
+      <div className="max-w-md mx-auto mt-10 px-6 text-center">
+        <p className="text-red-600 bg-red-50 border border-red-200 rounded-xl p-4 text-sm">
+          {error}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto px-6 py-10">

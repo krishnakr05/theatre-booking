@@ -1,69 +1,72 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { setUnauthorizedHandler } from "./api";
 import ShowList from "./components/ShowList";
 import SeatMap from "./components/SeatMap";
+import CheckoutPage from "./components/CheckoutPage";
+import MyBookings from "./components/MyBookings";
 import BookingConfirmation from "./components/BookingConfirmation";
-import Login from "./components/Login"
+import Login from "./components/Login";
 
 function App() {
   const [token, setToken] = useState(localStorage.getItem("token"));
   const [currentStep, setCurrentStep] = useState("showList");
   const [selectedShow, setSelectedShow] = useState(null);
-  const [bookedSeats, setBookedSeats] = useState([]);
+  const [activeBooking, setActiveBooking] = useState(null);
+  const [seatMapNotice, setSeatMapNotice] = useState("");
+
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem("token");
+    setToken(null);
+    setSelectedShow(null);
+    setActiveBooking(null);
+    setSeatMapNotice("");
+    setCurrentStep("showList");
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(handleLogout);
+    return () => setUnauthorizedHandler(null);
+  }, [handleLogout]);
 
   function handleLogin(newToken) {
     localStorage.setItem("token", newToken);
     setToken(newToken);
   }
 
-  function handleLogout() {
-    localStorage.removeItem("token");
-    setToken(null);
+  function handleGoToShows() {
+    setSelectedShow(null);
+    setActiveBooking(null);
+    setSeatMapNotice("");
+    setCurrentStep("showList");
+  }
+
+  function handleGoToMyBookings() {
+    setSeatMapNotice("");
+    setCurrentStep("myBookings");
   }
 
   function handleShowSelect(show) {
     setSelectedShow(show);
+    setSeatMapNotice("");
     setCurrentStep("seatMap");
   }
 
-  function handleBack() {
-    setCurrentStep("showList");
-    setSelectedShow(null);
+  function handleBookingCreated(booking) {
+    setActiveBooking(booking);
+    setSeatMapNotice("");
+    setCurrentStep("checkout");
   }
 
-  async function handleConfirm(selectedSeats) {
-    const bookingData = {
-      show: selectedShow.id,
-      seats: selectedSeats.map(s => s.id),
-      total_price: selectedSeats.length * selectedShow.price
-    };
+  const handleCheckoutExpired = useCallback(() => {
+    setActiveBooking(null);
+    setSeatMapNotice("Reservation expired. Please select your seats again.");
+    setCurrentStep("seatMap");
+  }, []);
 
-    try {
-      const response = await fetch("http://127.0.0.1:8000/api/bookings/", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Token ${token}`,
-        },
-        body: JSON.stringify(bookingData),
-      });
-
-      if (response.ok) {
-        setBookedSeats(selectedSeats);
-        setCurrentStep("confirmation");
-      } else {
-        const errorData = await response.json();
-        alert(`Booking failed: ${errorData.error || "Unknown error"}`);
-      }
-    } catch (error) {
-      console.error("Error creating booking:", error);
-      alert("An error occurred while creating the booking.");
-    }
-  }
-
-  function handleReset() {
-    setSelectedShow(null);
-    setBookedSeats([]);
-    setCurrentStep("showList");
+  function handleCheckoutCancelled() {
+    setActiveBooking(null);
+    setSeatMapNotice("Reservation cancelled.");
+    setCurrentStep("seatMap");
   }
 
   if (!token) {
@@ -72,26 +75,78 @@ function App() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-purple-700 text-white text-center py-6 shadow-md relative">
-        <h1 className="text-3xl font-bold tracking-wide">🎭 TheatreBook</h1>
-        <p className="text-purple-200 text-sm mt-1">Your seats, your show</p>
-        <button
-          onClick={handleLogout}
-          className="absolute top-6 right-6 text-sm text-purple-200 hover:text-white underline"
-        >Logout</button>      
+      <header className="bg-purple-700 text-white py-5 px-6 shadow-md">
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h1 className="text-3xl font-bold tracking-wide">🎭 TheatreBook</h1>
+            <p className="text-purple-200 text-sm mt-0.5">Your seats, your show</p>
+          </div>
+          <nav className="flex items-center gap-5 text-sm font-medium">
+            <button
+              type="button"
+              onClick={handleGoToShows}
+              className={`hover:text-white transition-colors ${
+                currentStep === "showList"
+                  ? "text-white underline underline-offset-4"
+                  : "text-purple-200"
+              }`}
+            >
+              Shows
+            </button>
+            <span className="text-purple-400">|</span>
+            <button
+              type="button"
+              onClick={handleGoToMyBookings}
+              className={`hover:text-white transition-colors ${
+                currentStep === "myBookings"
+                  ? "text-white underline underline-offset-4"
+                  : "text-purple-200"
+              }`}
+            >
+              My Bookings
+            </button>
+            <span className="text-purple-400">|</span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="text-purple-200 hover:text-white transition-colors"
+            >
+              Logout
+            </button>
+          </nav>
+        </div>
       </header>
 
-      {/* Show the right screen based on currentStep */}
-      {currentStep === "showList" && (
-        <ShowList onSelect={handleShowSelect} />
+      {currentStep === "showList" && <ShowList onSelect={handleShowSelect} />}
+
+      {currentStep === "seatMap" && selectedShow && (
+        <SeatMap
+          show={selectedShow}
+          onBack={handleGoToShows}
+          onBookingCreated={handleBookingCreated}
+          initialNotice={seatMapNotice}
+        />
       )}
 
-      {currentStep === "seatMap" && (
-        <SeatMap show={selectedShow} onBack={handleBack} onConfirm={handleConfirm} />
+      {currentStep === "checkout" && activeBooking && selectedShow && (
+        <CheckoutPage
+          booking={activeBooking}
+          show={selectedShow}
+          onExpired={handleCheckoutExpired}
+          onCancelled={handleCheckoutCancelled}
+        />
       )}
 
-      {currentStep === "confirmation" && (
-        <BookingConfirmation show={selectedShow} selectedSeats={bookedSeats} onReset={handleReset} />
+      {currentStep === "myBookings" && (
+        <MyBookings onBrowseShows={handleGoToShows} />
+      )}
+
+      {currentStep === "confirmation" && activeBooking && selectedShow && (
+        <BookingConfirmation
+          booking={activeBooking}
+          show={selectedShow}
+          onReset={handleGoToShows}
+        />
       )}
     </div>
   );
