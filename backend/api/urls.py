@@ -1,9 +1,20 @@
+from django.urls import path
 from rest_framework.routers import DefaultRouter
-from .views import ShowViewSet, SeatViewSet, BookingViewSet
+
+from .views import (
+    BookingViewSet,
+    SeatViewSet,
+    ShowViewSet,
+    login_view,
+    register_view,
+)
 
 router = DefaultRouter()
-router.register(r'shows', ShowViewSet)
-router.register(r'seats', SeatViewSet)
-router.register(r'bookings', BookingViewSet)
+router.register(r"shows", ShowViewSet)
+router.register(r"seats", SeatViewSet)
+router.register(r"bookings", BookingViewSet, basename="booking")
 
-urlpatterns = router.urls
+urlpatterns = router.urls + [
+    path("login/", login_view, name="login"),
+    path("register/", register_view, name="register"),
+]
