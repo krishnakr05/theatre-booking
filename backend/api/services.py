@@ -7,7 +7,14 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException
 
-from .models import Booking, BookingSeat, Seat, Show
+from .models import Booking, BookingSeat, Payment, PaymentEvent, Seat, Show
+
+
+VALID_PAYMENT_EVENT_TYPES = {
+    "payment.succeeded",
+    "payment.failed",
+    "payment.cancelled",
+}
 
 
 class ServiceError(APIException):
@@ -129,35 +136,40 @@ def create_reservation(user, show_id, seat_ids):
         raise SeatConflictError("One or more seats are already unavailable.")
 
 
+def _confirm_locked_booking(locked_booking):
+    """Transition an already-locked non-expired PENDING booking to CONFIRMED."""
+    now = timezone.now()
+    if (
+        locked_booking.status == Booking.Status.PENDING
+        and locked_booking.expires_at is not None
+        and locked_booking.expires_at < now
+    ):
+        raise InvalidBookingTransitionError(
+            "Booking has expired and cannot be confirmed."
+        )
+    if locked_booking.status != Booking.Status.PENDING:
+        raise InvalidBookingTransitionError(
+            f"Cannot confirm booking in '{locked_booking.status}' status."
+        )
+    locked_booking.status = Booking.Status.CONFIRMED
+    locked_booking.save(update_fields=["status", "updated_at"])
+    return locked_booking
+
+
 def confirm_booking(booking):
     """Transition a non-expired PENDING booking to CONFIRMED."""
     booking_id = booking.id if isinstance(booking, Booking) else booking
-    now = timezone.now()
     with transaction.atomic():
         locked_booking = (
             Booking.objects.select_for_update().filter(id=booking_id).first()
         )
         if locked_booking is None:
             raise NotFoundError("Booking not found.")
-        if (
-            locked_booking.status == Booking.Status.PENDING
-            and locked_booking.expires_at is not None
-            and locked_booking.expires_at < now
-        ):
-            raise InvalidBookingTransitionError(
-                "Booking has expired and cannot be confirmed."
-            )
-        if locked_booking.status != Booking.Status.PENDING:
-            raise InvalidBookingTransitionError(
-                f"Cannot confirm booking in '{locked_booking.status}' status."
-            )
-        locked_booking.status = Booking.Status.CONFIRMED
-        locked_booking.save(update_fields=["status", "updated_at"])
-        return locked_booking
+        return _confirm_locked_booking(locked_booking)
 
 
 def cancel_booking(booking, user):
-    """Cancel a PENDING or CONFIRMED booking owned by user and deactivate its BookingSeats."""
+    """Cancel a PENDING or CONFIRMED booking owned by user, deactivate BookingSeats, and refund payment."""
     booking_id = booking.id if isinstance(booking, Booking) else booking
     with transaction.atomic():
         locked_booking = (
@@ -181,5 +193,108 @@ def cancel_booking(booking, user):
         BookingSeat.objects.filter(booking=locked_booking, is_active=True).update(
             is_active=False
         )
+        Payment.objects.select_for_update().filter(
+            booking=locked_booking,
+            status=Payment.Status.SUCCEEDED,
+        ).update(status=Payment.Status.REFUNDED, updated_at=timezone.now())
         return locked_booking
+
+
+def initiate_payment(user, booking_id):
+    """Idempotently initiate a payment for a PENDING, unexpired booking owned by user."""
+    with transaction.atomic():
+        booking = Booking.objects.select_for_update().filter(id=booking_id).first()
+        if booking is None:
+            raise NotFoundError("Booking not found.")
+        if booking.user_id != user.id:
+            raise PermissionDeniedError(
+                "You do not have permission to initiate payment for this booking."
+            )
+
+        now = timezone.now()
+        if booking.status != Booking.Status.PENDING:
+            raise InvalidBookingTransitionError(
+                f"Cannot initiate payment for booking in '{booking.status}' status."
+            )
+        if booking.expires_at is not None and booking.expires_at < now:
+            raise InvalidBookingTransitionError("Booking reservation has expired.")
+
+        existing_payment = (
+            Payment.objects.select_for_update()
+            .filter(booking=booking, status=Payment.Status.INITIATED)
+            .first()
+        )
+        if existing_payment is not None:
+            return existing_payment
+
+        return Payment.objects.create(
+            booking=booking,
+            user=user,
+            amount=booking.total_price,
+            status=Payment.Status.INITIATED,
+        )
+
+
+def process_payment_event(event_id, provider_reference, event_type):
+    """Idempotently process a payment provider event under Booking -> Payment row locks."""
+    if not event_id or not provider_reference or event_type not in VALID_PAYMENT_EVENT_TYPES:
+        raise ServiceError("Invalid payment event payload.")
+
+    with transaction.atomic():
+        payment_ref = (
+            Payment.objects.filter(provider_reference=provider_reference)
+            .values("id", "booking_id")
+            .first()
+        )
+        if payment_ref is None:
+            raise NotFoundError("Payment not found.")
+
+        booking = Booking.objects.select_for_update().get(id=payment_ref["booking_id"])
+        payment = Payment.objects.select_for_update().get(id=payment_ref["id"])
+
+        try:
+            with transaction.atomic():
+                PaymentEvent.objects.create(
+                    event_id=event_id,
+                    payment=payment,
+                    event_type=event_type,
+                )
+        except IntegrityError:
+            return {
+                "payment_status": payment.status,
+                "booking_status": booking.status,
+                "duplicate": True,
+            }
+
+        if payment.status != Payment.Status.INITIATED:
+            return {
+                "payment_status": payment.status,
+                "booking_status": booking.status,
+                "duplicate": False,
+            }
+
+        now = timezone.now()
+        if event_type == "payment.succeeded":
+            if (
+                booking.status == Booking.Status.PENDING
+                and (booking.expires_at is None or booking.expires_at >= now)
+            ):
+                payment.status = Payment.Status.SUCCEEDED
+                payment.save(update_fields=["status", "updated_at"])
+                _confirm_locked_booking(booking)
+            else:
+                payment.status = Payment.Status.REFUNDED
+                payment.save(update_fields=["status", "updated_at"])
+        elif event_type == "payment.failed":
+            payment.status = Payment.Status.FAILED
+            payment.save(update_fields=["status", "updated_at"])
+        elif event_type == "payment.cancelled":
+            payment.status = Payment.Status.CANCELLED
+            payment.save(update_fields=["status", "updated_at"])
+
+        return {
+            "payment_status": payment.status,
+            "booking_status": booking.status,
+            "duplicate": False,
+        }
 

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Booking, BookingSeat, Screen, Seat, Show, Theatre
+from .models import Booking, BookingSeat, Payment, PaymentEvent, Screen, Seat, Show, Theatre
 
 
 @admin.action(description="Generate seats for selected screens")
@@ -54,3 +54,28 @@ class BookingAdmin(admin.ModelAdmin):
 class BookingSeatAdmin(admin.ModelAdmin):
     list_display = ("id", "booking", "show", "seat", "is_active")
     list_filter = ("is_active", "show")
+
+
+@admin.register(Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "provider_reference",
+        "booking",
+        "user",
+        "amount",
+        "status",
+        "created_at",
+        "updated_at",
+    )
+    list_filter = ("status", "created_at")
+    search_fields = ("provider_reference", "user__username", "booking__id")
+    readonly_fields = ("provider_reference", "amount", "created_at", "updated_at")
+
+
+@admin.register(PaymentEvent)
+class PaymentEventAdmin(admin.ModelAdmin):
+    list_display = ("id", "event_id", "payment", "event_type", "processed_at")
+    list_filter = ("event_type", "processed_at")
+    search_fields = ("event_id", "payment__provider_reference")
+    readonly_fields = ("event_id", "payment", "event_type", "processed_at")

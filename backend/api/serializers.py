@@ -61,6 +61,7 @@ class BookingCreateSerializer(serializers.Serializer):
 
 class BookingSerializer(serializers.ModelSerializer):
     seats = serializers.SerializerMethodField()
+    payment_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -74,6 +75,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "seats",
+            "payment_status",
         ]
         read_only_fields = fields
 
@@ -87,6 +89,30 @@ class BookingSerializer(serializers.ModelSerializer):
             }
             for bs in obj.booking_seats.select_related("seat").all()
         ]
+
+    def get_payment_status(self, obj):
+        payments = list(obj.payments.all())
+        if not payments:
+            return None
+        latest = max(payments, key=lambda p: (p.created_at, p.id))
+        return latest.status
+
+
+class PaymentInitiateSerializer(serializers.Serializer):
+    booking_id = StrictIntegerField()
+
+
+class PaymentWebhookSerializer(serializers.Serializer):
+    event_id = serializers.CharField(max_length=100)
+    provider_reference = serializers.CharField(max_length=64)
+    type = serializers.ChoiceField(
+        choices=["payment.succeeded", "payment.failed", "payment.cancelled"]
+    )
+
+
+class PaymentSimulateSerializer(serializers.Serializer):
+    payment_id = StrictIntegerField()
+    outcome = serializers.ChoiceField(choices=["success", "failure", "cancel"])
 
 
 class RegisterSerializer(serializers.Serializer):

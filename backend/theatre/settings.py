@@ -100,6 +100,18 @@ CORS_ALLOWED_ORIGINS = [
 
 RESERVATION_MINUTES = int(os.getenv('RESERVATION_MINUTES', '5'))
 
+PAYMENT_WEBHOOK_SECRET = os.getenv(
+    'PAYMENT_WEBHOOK_SECRET',
+    'dev-payment-webhook-secret',
+)
+
+_simulator_env = os.getenv('PAYMENT_SIMULATOR_ENABLED')
+PAYMENT_SIMULATOR_ENABLED = (
+    DEBUG
+    if _simulator_env is None
+    else _simulator_env.lower() in ('true', '1', 'yes')
+)
+
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework.authentication.TokenAuthentication',

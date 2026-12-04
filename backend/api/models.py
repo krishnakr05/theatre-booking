@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal
 from django.contrib.auth.models import User
 from django.db import models
@@ -126,3 +127,66 @@ class BookingSeat(models.Model):
     def __str__(self):
         state = "active" if self.is_active else "inactive"
         return f"{self.show.title} - {self.seat.row}{self.seat.number} ({state})"
+
+
+def generate_provider_reference():
+    return f"pay_{uuid.uuid4().hex}"
+
+
+class Payment(models.Model):
+    class Status(models.TextChoices):
+        INITIATED = "INITIATED", "Initiated"
+        SUCCEEDED = "SUCCEEDED", "Succeeded"
+        FAILED = "FAILED", "Failed"
+        CANCELLED = "CANCELLED", "Cancelled"
+        REFUNDED = "REFUNDED", "Refunded"
+
+    booking = models.ForeignKey(
+        Booking,
+        on_delete=models.CASCADE,
+        related_name="payments",
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="payments",
+    )
+    amount = models.DecimalField(max_digits=8, decimal_places=2)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.INITIATED,
+    )
+    provider_reference = models.CharField(
+        max_length=64,
+        unique=True,
+        default=generate_provider_reference,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["booking"],
+                condition=Q(status__in=["INITIATED", "SUCCEEDED"]),
+                name="unique_live_payment_per_booking",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.provider_reference} ({self.status})"
+
+
+class PaymentEvent(models.Model):
+    event_id = models.CharField(max_length=100, unique=True)
+    payment = models.ForeignKey(
+        Payment,
+        on_delete=models.CASCADE,
+        related_name="events",
+    )
+    event_type = models.CharField(max_length=50)
+    processed_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.event_id} ({self.event_type})"
