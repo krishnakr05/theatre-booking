@@ -57,16 +57,24 @@ function App() {
     setCurrentStep("checkout");
   }
 
-  const handleCheckoutExpired = useCallback(() => {
+  function handlePaymentConfirmed(confirmedBooking) {
+    setActiveBooking(confirmedBooking);
+    setSeatMapNotice("");
+    setCurrentStep("confirmation");
+  }
+
+  const handleReturnToSeatMap = useCallback((notice = "") => {
     setActiveBooking(null);
-    setSeatMapNotice("Reservation expired. Please select your seats again.");
+    setSeatMapNotice(notice);
     setCurrentStep("seatMap");
   }, []);
 
+  const handleCheckoutExpired = useCallback(() => {
+    handleReturnToSeatMap("Reservation expired. Please select your seats again.");
+  }, [handleReturnToSeatMap]);
+
   function handleCheckoutCancelled() {
-    setActiveBooking(null);
-    setSeatMapNotice("Reservation cancelled.");
-    setCurrentStep("seatMap");
+    handleReturnToSeatMap("Reservation cancelled.");
   }
 
   if (!token) {
@@ -132,8 +140,10 @@ function App() {
         <CheckoutPage
           booking={activeBooking}
           show={selectedShow}
+          onConfirmed={handlePaymentConfirmed}
           onExpired={handleCheckoutExpired}
           onCancelled={handleCheckoutCancelled}
+          onReturnToSeatMap={handleReturnToSeatMap}
         />
       )}
 

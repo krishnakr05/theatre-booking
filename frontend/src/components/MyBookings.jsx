@@ -8,6 +8,14 @@ const STATUS_BADGE_CLASSES = {
   CANCELLED: "bg-red-100 text-red-700",
 };
 
+const PAYMENT_BADGE_CLASSES = {
+  INITIATED: "bg-blue-100 text-blue-700",
+  SUCCEEDED: "bg-emerald-100 text-emerald-700",
+  FAILED: "bg-rose-100 text-rose-700",
+  CANCELLED: "bg-slate-200 text-slate-700",
+  REFUNDED: "bg-purple-100 text-purple-700",
+};
+
 function MyBookings({ onBrowseShows }) {
   const [bookings, setBookings] = useState([]);
   const [showsById, setShowsById] = useState({});
@@ -124,7 +132,7 @@ function MyBookings({ onBrowseShows }) {
                 className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
               >
                 <div className="space-y-1.5">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-gray-800 text-lg">
                       {show ? show.title : `Show #${booking.show}`}
                     </h3>
@@ -133,6 +141,16 @@ function MyBookings({ onBrowseShows }) {
                     >
                       {booking.status}
                     </span>
+                    {booking.payment_status && (
+                      <span
+                        className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                          PAYMENT_BADGE_CLASSES[booking.payment_status] ||
+                          "bg-gray-100 text-gray-700"
+                        }`}
+                      >
+                        Payment: {booking.payment_status}
+                      </span>
+                    )}
                   </div>
 
                   {show && (
