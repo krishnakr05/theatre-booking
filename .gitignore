@@ -1,13 +1,19 @@
 # Python
+venv/
 backend/venv/
 backend/__pycache__/
 backend/**/__pycache__/
 *.pyc
+db.sqlite3
 backend/db.sqlite3
 
 # React
+node_modules/
 frontend/node_modules/
 frontend/dist/
 
 # Environment variables
 .env
+backend/.env
+!.env.example
+!backend/.env.example
